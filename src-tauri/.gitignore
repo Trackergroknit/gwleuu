@@ -1,0 +1,5 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+/target/
+/gen/schemas
+# cTrader app id and secret (see build.rs): never commit
+.ctrader.env

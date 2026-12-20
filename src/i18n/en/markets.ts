@@ -1,0 +1,27 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+// Plain names of markets in the symbol search (the exchanges give only codes).
+export default {
+  gold: 'Gold',
+  silver: 'Silver',
+  platinum: 'Platinum',
+  palladium: 'Palladium',
+  copper: 'Copper',
+  aluminium: 'Aluminium',
+  uranium: 'Uranium',
+  wti: 'WTI crude oil',
+  brent: 'Brent crude oil',
+  natgas: 'Natural gas',
+  heatingOil: 'Heating oil',
+  ttf: 'Dutch TTF gas',
+  corn: 'Corn',
+  wheat: 'Wheat',
+  vix: 'VIX volatility index',
+  dxy: 'US Dollar Index',
+  commodity: 'Commodity',
+  usStock: 'US stock / ETF',
+  hkStock: 'Hong Kong stock',
+  krStock: 'Korean stock',
+  cnStock: 'Chinese stock',
+  forex: 'Forex',
+  preIpo: 'Pre-IPO',
+};

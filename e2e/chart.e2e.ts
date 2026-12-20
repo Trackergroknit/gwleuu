@@ -1,0 +1,260 @@
+import { expect, test } from './market';
+
+// The chart itself: loading, timeframes, symbols, the price scale and the right-click menu.
+
+test('opens on BTCUSDT 1h with the last bar in the legend', async ({ app, market }) => {
+  await expect(app.locator('#timeframes button.active')).toHaveText('1H');
+  await expect(app.locator('#symbol')).toHaveValue('BTCUSDT');
+  // O H L C of the last bar.
+  await expect(app.locator('.chart-panel.active .legend span')).toHaveCount(4);
+  await expect(app.locator('#status')).toHaveText('');
+  expect(market.klineRequests[0]).toBe('BTCUSDT 1h');
+});
+
+test('a timeframe button loads that timeframe and is remembered', async ({ app, market }) => {
+  await app.locator('#timeframes button', { hasText: /^4H$/ }).click();
+  await expect(app.locator('.chart-panel.active .legend')).toContainText('BTCUSDT · 4H');
+  await expect(app.locator('#timeframes button.active')).toHaveText('4H');
+  expect(market.klineRequests).toContain('BTCUSDT 4h');
+  await market.waitForStream('BTCUSDT', '4h');
+
+  await app.reload();
+  await expect(app.locator('.chart-panel.active .legend')).toContainText('BTCUSDT · 4H');
+});
+
+test('picking the timeframe or symbol already on the chart loads nothing again', async ({ app, market }) => {
+  const requests = market.klineRequests.length;
+  await app.locator('#timeframes button', { hasText: /^1H$/ }).click();
+  const list = app.locator('#watchlist');
+  if (!(await list.isVisible())) await app.locator('#watchlistToggle').click();
+  await list.locator('.wl-row', { hasText: 'BTCUSDT' }).click();
+  await app.waitForTimeout(300);
+  expect(market.klineRequests.length).toBe(requests);
+  // Another one does load.
+  await app.locator('#timeframes button', { hasText: /^4H$/ }).click();
+  await expect.poll(() => market.klineRequests.length).toBe(requests + 1);
+});
+
+test('typing on the chart opens the symbol search; Enter opens the first result', async ({ app }) => {
+  await app.locator('.chart-panel.active .chart').click({ position: { x: 300, y: 300 } });
+  await app.keyboard.type('eth');
+  const search = app.locator('.symbol-sheet-overlay');
+  await expect(search).toBeVisible();
+  await expect(search.locator('.ss-field input')).toHaveValue(/^eth$/i);
+  await expect(app.locator('.ss-row .nm b').first()).toHaveText('ETHUSDT');
+  await app.keyboard.press('Enter');
+  await expect(search).toBeHidden();
+  await expect(app.locator('.chart-panel.active .legend')).toContainText('ETHUSDT · 1H');
+  await expect(app.locator('#symbol')).toHaveValue('ETHUSDT');
+});
+
+test('the symbol box opens the search, which switches symbols', async ({ app }) => {
+  await app.locator('#symbol').click();
+  await app.locator('.symbol-sheet .ss-field input').fill('sol');
+  await app.locator('.ss-row', { hasText: 'SOLUSDT' }).first().click();
+  await expect(app.locator('.symbol-sheet-overlay')).toBeHidden();
+  await expect(app.locator('.chart-panel.active .legend')).toContainText('SOLUSDT · 1H');
+});
+
+test('a live price moves the last bar in the legend', async ({ app, market }) => {
+  market.sendPrice('BTCUSDT', '1h', 95_432.1);
+  await expect(app.locator('.chart-panel.active .legend span').last()).toHaveText('95432.10');
+});
+
+test('auto-fit is off at first; Shift+A turns it on and that is remembered', async ({ app }) => {
+  const auto = app.locator('.chart-panel.active .auto-scale');
+  await expect(auto).not.toHaveClass(/active/);
+  await app.locator('.chart-panel.active .chart').click({ position: { x: 300, y: 300 } });
+  await app.keyboard.press('Shift+A');
+  await expect(auto).toHaveClass(/active/);
+  await app.reload();
+  await expect(app.locator('.chart-panel.active .legend')).toContainText('BTCUSDT');
+  await expect(auto).toHaveClass(/active/);
+  await auto.click();
+  await expect(auto).not.toHaveClass(/active/);
+});
+
+test('the chart control is one group of three: vol, log and auto; log leaves auto-fit as it was', async ({ app }) => {
+  const controls = app.locator('.chart-panel.active .chart-controls');
+  await expect(controls.locator('button:not(.to-latest)')).toHaveText(['vol', 'log', 'auto']);
+  const group = controls.locator('.scale-modes');
+  await expect(group.locator('button')).toHaveCount(3);
+  const [volume, log, auto] = [group.locator('.volume'), group.locator('.log-scale'), group.locator('.auto-scale')];
+  await expect(volume).toHaveClass(/active/);
+  await expect(auto).not.toHaveClass(/active/);
+  await log.click();
+  await expect(log).toHaveClass(/active/);
+  // The mode change fits the scale once (the candles stay on screen) and leaves auto-fit off.
+  await app.waitForTimeout(200);
+  await expect(auto).not.toHaveClass(/active/);
+  await log.click();
+  await expect(log).not.toHaveClass(/active/);
+});
+
+test('the right-click menu closes on Escape and on a click elsewhere', async ({ app }) => {
+  const chart = app.locator('.chart-panel.active .chart');
+  await chart.click({ button: 'right', position: { x: 400, y: 300 } });
+  const menu = app.locator('.context-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu).toContainText('Reset chart view');
+  await app.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  await chart.click({ button: 'right', position: { x: 400, y: 300 } });
+  await expect(menu).toBeVisible();
+  await chart.click({ position: { x: 200, y: 200 } });
+  await expect(menu).toHaveCount(0);
+});
+
+test('Settings: on/off settings are switches in titled cards; a click anywhere on the row flips one', async ({ app }) => {
+  await app.locator('#settings').click();
+  const dialog = app.locator('#settingsDialog');
+  // Opened with the mouse: the dialog itself has the focus, no tab shows a focus ring.
+  await expect(dialog).toBeFocused();
+  await dialog.locator('.settings-tab', { hasText: 'Chart' }).click();
+  const page = dialog.locator('.settings-page:not(.hidden)');
+  // No plain check boxes left: every one is a switch.
+  await expect(page.locator('input[type="checkbox"]:not([role="switch"])')).toHaveCount(0);
+  await expect(page.locator('input[role="switch"]')).toHaveCount(8);
+  await expect(page.locator('.settings-group')).toHaveCount(6);
+
+  // The row's name flips the switch, and the chart follows (the volume pane goes).
+  const volume = page.locator('input[data-field="showVolume"]');
+  await expect(volume).toBeChecked();
+  await page.locator('.setting', { hasText: 'Show volume' }).locator('.setting-label').click();
+  await expect(volume).not.toBeChecked();
+  await expect(app.locator('.chart-panel.active .chart-controls .volume')).not.toHaveClass(/active/);
+  // Borders off: their colors can't be picked.
+  await page.locator('input[data-field="borders"]').click();
+  await expect(page.locator('input[data-field="borderUpColor"]')).toBeDisabled();
+  await page.locator('input[data-field="borders"]').click();
+  await expect(page.locator('input[data-field="borderUpColor"]')).toBeEnabled();
+});
+
+test('smooth scrolling is on in Settings; the wheel and trackpad still move and zoom the chart, with it on or off', async ({ app }) => {
+  await app.locator('#settings').click();
+  await app.locator('.settings-tab', { hasText: 'Chart' }).click();
+  const toggle = app.locator('input[data-field="smoothScroll"]');
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toBeChecked();
+  await app.keyboard.press('Escape');
+
+  const legend = app.locator('.chart-panel.active .legend');
+  /** The bar under the mouse at the chart's middle, read from the legend. */
+  const barUnderMouse = async () => {
+    await app.mouse.move(700, 450);
+    await app.mouse.move(701, 450);
+    return legend.textContent();
+  };
+  const before = await barUnderMouse();
+  // A trackpad swipe sideways: many small events.
+  for (let i = 0; i < 20; i++) await app.mouse.wheel(-15, 0);
+  await expect.poll(barUnderMouse).not.toBe(before);
+  await app.waitForTimeout(500); // the glide comes to rest
+
+  // A wheel's click zooms in around the mouse: the bar under it stays, the others move apart.
+  const under = await barUnderMouse();
+  await app.mouse.wheel(0, -100);
+  await app.waitForTimeout(600);
+  expect(await barUnderMouse()).toBe(under);
+  // Zooming out around the middle brings another bar under x = 400.
+  await app.mouse.move(400, 450);
+  const left = await legend.textContent();
+  await app.mouse.move(700, 450);
+  await app.mouse.wheel(0, 300);
+  await expect.poll(async () => (await app.mouse.move(400, 451), legend.textContent())).not.toBe(left);
+
+  // Off: the library's own wheel handling moves the chart as before.
+  await app.locator('#settings').click();
+  await app.locator('.settings-tab', { hasText: 'Chart' }).click();
+  await toggle.uncheck();
+  await app.keyboard.press('Escape');
+  const off = await barUnderMouse();
+  for (let i = 0; i < 20; i++) await app.mouse.wheel(-15, 0);
+  await expect.poll(barUnderMouse).not.toBe(off);
+});
+
+test('a dragged chart stops where a slow drag lets go, and glides only a little after a fast one', async ({ app }) => {
+  const legend = app.locator('.chart-panel.active .legend');
+  const barAt = async (x: number) => {
+    await app.mouse.move(x, 450);
+    await app.mouse.move(x + 1, 450);
+    return legend.textContent();
+  };
+  /** Drags the chart right (back in time, away from the empty space after the last bar) by `px` in `ms`. */
+  const drag = async (px: number, ms: number) => {
+    await app.mouse.move(400, 450);
+    await app.mouse.down();
+    const steps = Math.max(2, Math.round(ms / 8));
+    for (let i = 1; i <= steps; i++) {
+      await app.mouse.move(400 + (px * i) / steps, 450);
+      await app.waitForTimeout(ms / steps);
+    }
+    await app.mouse.up();
+  };
+
+  // Slow: no glide at all.
+  await drag(200, 800);
+  const slow = await barAt(700);
+  await app.waitForTimeout(400);
+  expect(await barAt(700)).toBe(slow);
+
+  // Fast: it glides on, and has come to rest well within half a second.
+  await drag(300, 80);
+  await app.waitForTimeout(500);
+  const rest = await barAt(700);
+  await app.waitForTimeout(600);
+  expect(await barAt(700)).toBe(rest);
+});
+
+test('a chart opened before appears from the candle cache before its source answers; fresh bars and live prices follow', async ({ app, market }) => {
+  const legend = app.locator('.chart-panel.active .legend');
+  const box = app.locator('#symbol');
+  const field = app.locator('.symbol-sheet .ss-field input');
+  // ETHUSDT once, so BTCUSDT (on screen at start) and ETHUSDT are both in the cache.
+  await box.click();
+  await field.fill('eth');
+  await app.locator('.ss-row', { hasText: 'ETHUSDT' }).first().click();
+  await expect(legend).toContainText('ETHUSDT · 1H');
+  await market.waitForStream('ETHUSDT', '1h');
+
+  // A slow network: bars take 3 s to come.
+  market.klineDelayMs = 3000;
+  await box.click();
+  await field.fill('btc');
+  const btc = app.locator('.ss-row', { hasText: 'BTCUSDT' }).first();
+  await expect(btc).toBeVisible();
+  const started = Date.now();
+  await btc.click();
+  await expect(legend).toContainText('BTCUSDT · 1H', { timeout: 1500 });
+  await expect(legend.locator('span')).toHaveCount(4); // O H L C of a bar: drawn, not empty
+  const drawnAfter = Date.now() - started;
+  expect(market.pendingKlines, 'the source has not answered yet').toBe(1);
+  expect(drawnAfter).toBeLessThan(1500);
+
+  // The fresh bars come, then the live feed as before.
+  await expect.poll(() => market.pendingKlines, { timeout: 5000 }).toBe(0);
+  await market.waitForStream('BTCUSDT', '1h');
+  await expect(app.locator('#status')).toHaveText('');
+  await app.mouse.move(5, 5); // off the chart: the legend shows the last bar, not one under the mouse
+  market.sendPrice('BTCUSDT', '1h', 95_432.1);
+  await expect(legend.locator('span').last()).toHaveText('95432.10');
+
+  // Starting the app again: the chart is there before the source answers.
+  await app.reload();
+  await expect(legend).toContainText('BTCUSDT · 1H', { timeout: 1500 });
+  await expect(legend.locator('span')).toHaveCount(4);
+  expect(market.pendingKlines).toBe(1);
+  await expect.poll(() => market.pendingKlines, { timeout: 5000 }).toBe(0);
+  await market.waitForStream('BTCUSDT', '1h');
+
+  // Settings → Backup shows what the cache holds; Clear empties it.
+  market.klineDelayMs = 0;
+  await app.locator('#settings').click();
+  await app.locator('.settings-tab', { hasText: 'Backup' }).click();
+  const row = app.locator('.setting', { hasText: 'Recent bars on this computer' });
+  await expect(row).toContainText('2 charts');
+  await row.locator('button', { hasText: 'Clear' }).click();
+  await expect(row).toContainText('0 charts');
+  await expect(row.locator('button')).toBeDisabled();
+});
